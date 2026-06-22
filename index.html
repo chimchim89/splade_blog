@@ -1,0 +1,535 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Sparse Neural Retrieval with SPLADE++</title>
+<style>
+  * { margin: 0; padding: 0; box-sizing: border-box; }
+  body {
+    font-family: Georgia, "Times New Roman", Times, serif;
+    background: #fff;
+    color: #000;
+    line-height: 1.9;
+    padding: 2rem 1rem;
+    font-size: 1.05rem;
+  }
+  .container { max-width: 680px; margin: 0 auto; }
+
+  h1 {
+    font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Helvetica, Arial, sans-serif;
+    font-size: 2.4rem;
+    font-weight: 800;
+    letter-spacing: -0.03em;
+    line-height: 1.15;
+    margin-bottom: 0.25rem;
+  }
+  .subtitle {
+    font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Helvetica, Arial, sans-serif;
+    font-size: 1.05rem;
+    color: #555;
+    margin-bottom: 2.5rem;
+    font-style: italic;
+  }
+  h2 {
+    font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Helvetica, Arial, sans-serif;
+    font-size: 1.5rem;
+    font-weight: 700;
+    margin: 3rem 0 1rem 0;
+    padding-bottom: 0.3rem;
+    border-bottom: 2px solid #000;
+  }
+  h3 {
+    font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Helvetica, Arial, sans-serif;
+    font-size: 1.15rem;
+    font-weight: 600;
+    margin: 1.8rem 0 0.6rem 0;
+    border-bottom: none;
+  }
+  p { margin-bottom: 1.2rem; }
+
+  hr {
+    border: none;
+    border-top: 1px solid #ccc;
+    margin: 2.5rem 0;
+  }
+
+  ul, ol { margin: 0.5rem 0 1.2rem 1.8rem; }
+  li { margin-bottom: 0.5rem; }
+
+  strong { font-weight: 700; }
+  em { font-style: italic; }
+
+  a { color: #000; text-decoration: underline; text-underline-offset: 2px; }
+  a:hover { background: #f0f0f0; }
+
+  table {
+    width: 100%;
+    border-collapse: collapse;
+    margin: 1.2rem 0 1.5rem 0;
+    font-size: 0.88rem;
+    font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Helvetica, Arial, sans-serif;
+  }
+  th, td {
+    border: 1px solid #000;
+    padding: 0.5rem 0.6rem;
+    text-align: left;
+    vertical-align: top;
+  }
+  th {
+    background: #f5f5f5;
+    font-weight: 700;
+  }
+
+  .diagram {
+    margin: 1.5rem auto;
+    text-align: center;
+    font-size: 0.85rem;
+    color: #555;
+  }
+  .diagram svg { max-width: 100%; height: auto; }
+  .diagram .caption { margin-top: 0.4rem; font-style: italic; }
+
+  .example-box {
+    background: #f9f9f9;
+    border: 1px solid #ccc;
+    padding: 1.2rem 1.5rem;
+    margin: 1.5rem 0;
+    border-radius: 4px;
+    font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Helvetica, Arial, sans-serif;
+    font-size: 0.95rem;
+  }
+  .example-box .label {
+    font-weight: 700;
+    font-size: 0.85rem;
+    text-transform: uppercase;
+    letter-spacing: 0.05em;
+    margin-bottom: 0.4rem;
+  }
+
+  .pullquote {
+    font-size: 1.15rem;
+    font-style: italic;
+    line-height: 1.6;
+    margin: 2rem 1.5rem;
+    padding: 0 0 0 1.2rem;
+    border-left: 3px solid #000;
+  }
+
+  @media (max-width: 600px) {
+    body { padding: 1rem 0.75rem; font-size: 1rem; }
+    h1 { font-size: 1.6rem; }
+    h2 { font-size: 1.25rem; }
+    .pullquote { margin: 1.5rem 0.5rem; }
+  }
+</style>
+</head>
+<body>
+<div class="container">
+
+<h1>Sparse Neural Retrieval with SPLADE++</h1>
+<p class="subtitle">How to teach keyword search to understand what you actually mean</p>
+
+<hr>
+
+<p style="font-size:1.1rem;">Imagine you're building a search engine for an online grocery store.</p>
+
+<p>A user searches for <strong>&ldquo;parmesan.&rdquo;</strong></p>
+
+<p>Your search engine looks through thousands of products and returns&hellip; nothing.</p>
+
+<p>That sounds ridiculous. The catalog contains multiple products that are clearly related:</p>
+
+<ul>
+  <li>Grated hard cheese</li>
+  <li>Aged Italian cheese</li>
+  <li>Shredded dairy topping</li>
+</ul>
+
+<p>A human would immediately recognize that these are all reasonable matches for &ldquo;parmesan.&rdquo;</p>
+
+<p>But a traditional keyword search engine doesn't think like a human. It only sees words. And none of those documents contain the exact word &ldquo;parmesan.&rdquo;</p>
+
+<p>This is one of the oldest problems in information retrieval: the <strong>vocabulary mismatch problem.</strong> The user and the document are talking about the same thing, but they're using different words. And the search engine, for all its speed, cannot bridge that gap.</p>
+
+<hr>
+
+<h2>The old way: fast but limited</h2>
+
+<p>For decades, search systems relied on methods like BM25. These systems are incredibly fast, easy to explain, and surprisingly effective. You type a word, they find that word. Simple.</p>
+
+<p>But they rank documents using word statistics, not meaning. They know how often a word appears. They don't know what a word means in context.</p>
+
+<p>&ldquo;Parmesan&rdquo; and &ldquo;grated hard cheese&rdquo; share zero words in common. So to BM25, they might as not exist. The search returns nothing. The user leaves. The grocery store loses a sale.</p>
+
+<p>This is the fundamental limitation of classical keyword search: it matches strings, not ideas.</p>
+
+<hr>
+
+<h2>The expensive workaround</h2>
+
+<p>Modern search systems solve this with a two-stage approach. First, BM25 grabs a broad set of candidate documents. Then, a heavy neural model called a <strong>reranker</strong> reads each candidate carefully and re-sorts them by relevance.</p>
+
+<p>This works. But it's expensive. Every query means running a large model hundreds of times. At scale, the compute costs add up fast. And you still need to maintain two separate systems.</p>
+
+<p>As search systems became more sophisticated, researchers started asking a simple question:</p>
+
+<p><strong>What if keyword search could understand context without giving up the efficiency of sparse retrieval?</strong></p>
+
+<p>What if the first step, the cheap retrieval step, was already smart enough?</p>
+
+<hr>
+
+<h2>The idea behind sparse neural retrieval</h2>
+
+<p>Here's the intuition. Instead of assigning word weights based purely on how often a word appears in a document, what if we used a machine learning model to assign those weights? A model that actually understands what words mean in context.</p>
+
+<p>The output would still look like a traditional bag of words, a sparse vector where most entries are zero and only a few words have weight. But those weights would be smarter. They'd carry meaning, not just frequency counts.</p>
+
+<p>This question eventually led to a family of techniques known as <strong>sparse neural retrieval</strong>. And one model in particular became the poster child of the approach.</p>
+
+<p>Its name is <strong>SPLADE.</strong></p>
+
+<hr>
+
+<h2>What is SPLADE?</h2>
+
+<p>SPLADE stands for <strong>S</strong>parse <strong>L</strong>exical <strong>A</strong>nD <strong>E</strong>xpansion Model. It's a mouthful, but the idea is straightforward.</p>
+
+<p>SPLADE takes BERT, a language model trained to understand context by guessing missing words, and repurposes it to produce smart, sparse term weights. It was built by researchers at NAVER Labs and works best with English text out of the box.</p>
+
+<p>What makes SPLADE special is that it doesn't just assign weights to words already in the text. It <strong>expands</strong> the text with new words that fit the context, even if those words never appeared originally.</p>
+
+<div class="example-box">
+<div class="label">Query Expansion</div>
+<p style="margin:0"><strong>Q:</strong> &ldquo;cheese&rdquo; &nbsp;&rarr;&nbsp; <span style="color:#555;">[cheese, dairy, food, dish, &hellip;]</span></p>
+</div>
+
+<div class="example-box">
+<div class="label">Document Expansion</div>
+<p style="margin:0"><strong>D:</strong> &ldquo;Mac and cheese&rdquo; &nbsp;&rarr;&nbsp; <span style="color:#555;">[mac, cheese, restaurant, brand, &hellip;]</span></p>
+</div>
+
+<p>This expansion is exactly what solves our parmesan problem. When the document &ldquo;grated hard cheese&rdquo; gets indexed, SPLADE expands it to include words like &ldquo;parmesan,&rdquo; &ldquo;dairy,&rdquo; &ldquo;cheddar,&rdquo; &ldquo;grated.&rdquo; Later, when someone searches for &ldquo;parmesan,&rdquo; that query also gets expanded. The two now share enough vocabulary to find each other.</p>
+
+<div class="pullquote">
+&ldquo;SPLADE doesn't just represent what a document says. It represents what a document <em>means</em>: by bringing in all the words that could have been used.&rdquo;
+</div>
+
+<hr>
+
+<h2>How does SPLADE actually work?</h2>
+
+<p>Let's walk through what happens inside the model. It's less complicated than it sounds.</p>
+
+<div class="diagram">
+  <svg width="100%" viewBox="0 0 680 660" role="img" style="" xmlns="http://www.w3.org/2000/svg">
+<title style="fill:rgb(0, 0, 0);stroke:none;color:rgb(0, 0, 0);stroke-width:1px;stroke-linecap:butt;stroke-linejoin:miter;opacity:1;font-family:&quot;Anthropic Sans&quot;, -apple-system, BlinkMacSystemFont, &quot;Segoe UI&quot;, sans-serif;font-size:16px;font-weight:400;text-anchor:start;dominant-baseline:auto">SPLADE pipeline</title>
+<desc style="fill:rgb(0, 0, 0);stroke:none;color:rgb(0, 0, 0);stroke-width:1px;stroke-linecap:butt;stroke-linejoin:miter;opacity:1;font-family:&quot;Anthropic Sans&quot;, -apple-system, BlinkMacSystemFont, &quot;Segoe UI&quot;, sans-serif;font-size:16px;font-weight:400;text-anchor:start;dominant-baseline:auto">Flowchart of six steps: tokenize text, encode with BERT, score vocabulary fit at each position, assign importance weights, combine into a sparse vector, and store in an inverted index.</desc>
+<defs><marker id="arrow" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse"><path d="M2 1L8 5L2 9" fill="none" stroke="context-stroke" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"/></marker></defs>
+
+<g style="fill:rgb(0, 0, 0);stroke:none;color:rgb(0, 0, 0);stroke-width:1px;stroke-linecap:butt;stroke-linejoin:miter;opacity:1;font-family:&quot;Anthropic Sans&quot;, -apple-system, BlinkMacSystemFont, &quot;Segoe UI&quot;, sans-serif;font-size:16px;font-weight:400;text-anchor:start;dominant-baseline:auto">
+<rect x="190" y="20" width="300" height="56" rx="8" stroke-width="0.5" style="fill:rgb(238, 237, 254);stroke:rgb(83, 74, 183);color:rgb(0, 0, 0);stroke-width:0.5px;stroke-linecap:butt;stroke-linejoin:miter;opacity:1;font-family:&quot;Anthropic Sans&quot;, -apple-system, BlinkMacSystemFont, &quot;Segoe UI&quot;, sans-serif;font-size:16px;font-weight:400;text-anchor:start;dominant-baseline:auto"/>
+<text x="340" y="40" text-anchor="middle" dominant-baseline="central" style="fill:rgb(60, 52, 137);stroke:none;color:rgb(0, 0, 0);stroke-width:1px;stroke-linecap:butt;stroke-linejoin:miter;opacity:1;font-family:&quot;Anthropic Sans&quot;, -apple-system, BlinkMacSystemFont, &quot;Segoe UI&quot;, sans-serif;font-size:14px;font-weight:500;text-anchor:middle;dominant-baseline:central">1. Tokenize</text>
+<text x="340" y="58" text-anchor="middle" dominant-baseline="central" style="fill:rgb(83, 74, 183);stroke:none;color:rgb(0, 0, 0);stroke-width:1px;stroke-linecap:butt;stroke-linejoin:miter;opacity:1;font-family:&quot;Anthropic Sans&quot;, -apple-system, BlinkMacSystemFont, &quot;Segoe UI&quot;, sans-serif;font-size:12px;font-weight:400;text-anchor:middle;dominant-baseline:central">Break text into ~30k subword tokens</text>
+</g>
+<line x1="340" y1="76" x2="340" y2="110" marker-end="url(#arrow)" style="fill:none;stroke:rgb(115, 114, 108);color:rgb(0, 0, 0);stroke-width:1.5px;stroke-linecap:butt;stroke-linejoin:miter;opacity:1;font-family:&quot;Anthropic Sans&quot;, -apple-system, BlinkMacSystemFont, &quot;Segoe UI&quot;, sans-serif;font-size:16px;font-weight:400;text-anchor:start;dominant-baseline:auto"/>
+
+<g style="fill:rgb(0, 0, 0);stroke:none;color:rgb(0, 0, 0);stroke-width:1px;stroke-linecap:butt;stroke-linejoin:miter;opacity:1;font-family:&quot;Anthropic Sans&quot;, -apple-system, BlinkMacSystemFont, &quot;Segoe UI&quot;, sans-serif;font-size:16px;font-weight:400;text-anchor:start;dominant-baseline:auto">
+<rect x="190" y="110" width="300" height="56" rx="8" stroke-width="0.5" style="fill:rgb(238, 237, 254);stroke:rgb(83, 74, 183);color:rgb(0, 0, 0);stroke-width:0.5px;stroke-linecap:butt;stroke-linejoin:miter;opacity:1;font-family:&quot;Anthropic Sans&quot;, -apple-system, BlinkMacSystemFont, &quot;Segoe UI&quot;, sans-serif;font-size:16px;font-weight:400;text-anchor:start;dominant-baseline:auto"/>
+<text x="340" y="130" text-anchor="middle" dominant-baseline="central" style="fill:rgb(60, 52, 137);stroke:none;color:rgb(0, 0, 0);stroke-width:1px;stroke-linecap:butt;stroke-linejoin:miter;opacity:1;font-family:&quot;Anthropic Sans&quot;, -apple-system, BlinkMacSystemFont, &quot;Segoe UI&quot;, sans-serif;font-size:14px;font-weight:500;text-anchor:middle;dominant-baseline:central">2. Encode with BERT</text>
+<text x="340" y="148" text-anchor="middle" dominant-baseline="central" style="fill:rgb(83, 74, 183);stroke:none;color:rgb(0, 0, 0);stroke-width:1px;stroke-linecap:butt;stroke-linejoin:miter;opacity:1;font-family:&quot;Anthropic Sans&quot;, -apple-system, BlinkMacSystemFont, &quot;Segoe UI&quot;, sans-serif;font-size:12px;font-weight:400;text-anchor:middle;dominant-baseline:central">Build contextual meaning per token</text>
+</g>
+<line x1="340" y1="166" x2="340" y2="200" marker-end="url(#arrow)" style="fill:none;stroke:rgb(115, 114, 108);color:rgb(0, 0, 0);stroke-width:1.5px;stroke-linecap:butt;stroke-linejoin:miter;opacity:1;font-family:&quot;Anthropic Sans&quot;, -apple-system, BlinkMacSystemFont, &quot;Segoe UI&quot;, sans-serif;font-size:16px;font-weight:400;text-anchor:start;dominant-baseline:auto"/>
+
+<g style="fill:rgb(0, 0, 0);stroke:none;color:rgb(0, 0, 0);stroke-width:1px;stroke-linecap:butt;stroke-linejoin:miter;opacity:1;font-family:&quot;Anthropic Sans&quot;, -apple-system, BlinkMacSystemFont, &quot;Segoe UI&quot;, sans-serif;font-size:16px;font-weight:400;text-anchor:start;dominant-baseline:auto">
+<rect x="170" y="200" width="340" height="56" rx="8" stroke-width="0.5" style="fill:rgb(225, 245, 238);stroke:rgb(15, 110, 86);color:rgb(0, 0, 0);stroke-width:0.5px;stroke-linecap:butt;stroke-linejoin:miter;opacity:1;font-family:&quot;Anthropic Sans&quot;, -apple-system, BlinkMacSystemFont, &quot;Segoe UI&quot;, sans-serif;font-size:16px;font-weight:400;text-anchor:start;dominant-baseline:auto"/>
+<text x="340" y="220" text-anchor="middle" dominant-baseline="central" style="fill:rgb(8, 80, 65);stroke:none;color:rgb(0, 0, 0);stroke-width:1px;stroke-linecap:butt;stroke-linejoin:miter;opacity:1;font-family:&quot;Anthropic Sans&quot;, -apple-system, BlinkMacSystemFont, &quot;Segoe UI&quot;, sans-serif;font-size:14px;font-weight:500;text-anchor:middle;dominant-baseline:central">3. Score vocabulary fit</text>
+<text x="340" y="238" text-anchor="middle" dominant-baseline="central" style="fill:rgb(15, 110, 86);stroke:none;color:rgb(0, 0, 0);stroke-width:1px;stroke-linecap:butt;stroke-linejoin:miter;opacity:1;font-family:&quot;Anthropic Sans&quot;, -apple-system, BlinkMacSystemFont, &quot;Segoe UI&quot;, sans-serif;font-size:12px;font-weight:400;text-anchor:middle;dominant-baseline:central">At each position, score all 30k words</text>
+</g>
+<line x1="340" y1="256" x2="340" y2="290" marker-end="url(#arrow)" style="fill:none;stroke:rgb(115, 114, 108);color:rgb(0, 0, 0);stroke-width:1.5px;stroke-linecap:butt;stroke-linejoin:miter;opacity:1;font-family:&quot;Anthropic Sans&quot;, -apple-system, BlinkMacSystemFont, &quot;Segoe UI&quot;, sans-serif;font-size:16px;font-weight:400;text-anchor:start;dominant-baseline:auto"/>
+
+<g style="fill:rgb(0, 0, 0);stroke:none;color:rgb(0, 0, 0);stroke-width:1px;stroke-linecap:butt;stroke-linejoin:miter;opacity:1;font-family:&quot;Anthropic Sans&quot;, -apple-system, BlinkMacSystemFont, &quot;Segoe UI&quot;, sans-serif;font-size:16px;font-weight:400;text-anchor:start;dominant-baseline:auto">
+<rect x="170" y="290" width="340" height="56" rx="8" stroke-width="0.5" style="fill:rgb(225, 245, 238);stroke:rgb(15, 110, 86);color:rgb(0, 0, 0);stroke-width:0.5px;stroke-linecap:butt;stroke-linejoin:miter;opacity:1;font-family:&quot;Anthropic Sans&quot;, -apple-system, BlinkMacSystemFont, &quot;Segoe UI&quot;, sans-serif;font-size:16px;font-weight:400;text-anchor:start;dominant-baseline:auto"/>
+<text x="340" y="310" text-anchor="middle" dominant-baseline="central" style="fill:rgb(8, 80, 65);stroke:none;color:rgb(0, 0, 0);stroke-width:1px;stroke-linecap:butt;stroke-linejoin:miter;opacity:1;font-family:&quot;Anthropic Sans&quot;, -apple-system, BlinkMacSystemFont, &quot;Segoe UI&quot;, sans-serif;font-size:14px;font-weight:500;text-anchor:middle;dominant-baseline:central">4. Assign importance weights</text>
+<text x="340" y="328" text-anchor="middle" dominant-baseline="central" style="fill:rgb(15, 110, 86);stroke:none;color:rgb(0, 0, 0);stroke-width:1px;stroke-linecap:butt;stroke-linejoin:miter;opacity:1;font-family:&quot;Anthropic Sans&quot;, -apple-system, BlinkMacSystemFont, &quot;Segoe UI&quot;, sans-serif;font-size:12px;font-weight:400;text-anchor:middle;dominant-baseline:central">Non-fitting words drop to zero</text>
+</g>
+<line x1="340" y1="346" x2="340" y2="380" marker-end="url(#arrow)" style="fill:none;stroke:rgb(115, 114, 108);color:rgb(0, 0, 0);stroke-width:1.5px;stroke-linecap:butt;stroke-linejoin:miter;opacity:1;font-family:&quot;Anthropic Sans&quot;, -apple-system, BlinkMacSystemFont, &quot;Segoe UI&quot;, sans-serif;font-size:16px;font-weight:400;text-anchor:start;dominant-baseline:auto"/>
+
+<g style="fill:rgb(0, 0, 0);stroke:none;color:rgb(0, 0, 0);stroke-width:1px;stroke-linecap:butt;stroke-linejoin:miter;opacity:1;font-family:&quot;Anthropic Sans&quot;, -apple-system, BlinkMacSystemFont, &quot;Segoe UI&quot;, sans-serif;font-size:16px;font-weight:400;text-anchor:start;dominant-baseline:auto">
+<rect x="170" y="380" width="340" height="56" rx="8" stroke-width="0.5" style="fill:rgb(250, 236, 231);stroke:rgb(153, 60, 29);color:rgb(0, 0, 0);stroke-width:0.5px;stroke-linecap:butt;stroke-linejoin:miter;opacity:1;font-family:&quot;Anthropic Sans&quot;, -apple-system, BlinkMacSystemFont, &quot;Segoe UI&quot;, sans-serif;font-size:16px;font-weight:400;text-anchor:start;dominant-baseline:auto"/>
+<text x="340" y="400" text-anchor="middle" dominant-baseline="central" style="fill:rgb(113, 43, 19);stroke:none;color:rgb(0, 0, 0);stroke-width:1px;stroke-linecap:butt;stroke-linejoin:miter;opacity:1;font-family:&quot;Anthropic Sans&quot;, -apple-system, BlinkMacSystemFont, &quot;Segoe UI&quot;, sans-serif;font-size:14px;font-weight:500;text-anchor:middle;dominant-baseline:central">5. Combine into sparse vector</text>
+<text x="340" y="418" text-anchor="middle" dominant-baseline="central" style="fill:rgb(153, 60, 29);stroke:none;color:rgb(0, 0, 0);stroke-width:1px;stroke-linecap:butt;stroke-linejoin:miter;opacity:1;font-family:&quot;Anthropic Sans&quot;, -apple-system, BlinkMacSystemFont, &quot;Segoe UI&quot;, sans-serif;font-size:12px;font-weight:400;text-anchor:middle;dominant-baseline:central">~30k dims, only a few dozen nonzero</text>
+</g>
+<line x1="340" y1="436" x2="340" y2="470" marker-end="url(#arrow)" style="fill:none;stroke:rgb(115, 114, 108);color:rgb(0, 0, 0);stroke-width:1.5px;stroke-linecap:butt;stroke-linejoin:miter;opacity:1;font-family:&quot;Anthropic Sans&quot;, -apple-system, BlinkMacSystemFont, &quot;Segoe UI&quot;, sans-serif;font-size:16px;font-weight:400;text-anchor:start;dominant-baseline:auto"/>
+
+<g style="fill:rgb(0, 0, 0);stroke:none;color:rgb(0, 0, 0);stroke-width:1px;stroke-linecap:butt;stroke-linejoin:miter;opacity:1;font-family:&quot;Anthropic Sans&quot;, -apple-system, BlinkMacSystemFont, &quot;Segoe UI&quot;, sans-serif;font-size:16px;font-weight:400;text-anchor:start;dominant-baseline:auto">
+<rect x="170" y="470" width="340" height="56" rx="8" stroke-width="0.5" style="fill:rgb(250, 236, 231);stroke:rgb(153, 60, 29);color:rgb(0, 0, 0);stroke-width:0.5px;stroke-linecap:butt;stroke-linejoin:miter;opacity:1;font-family:&quot;Anthropic Sans&quot;, -apple-system, BlinkMacSystemFont, &quot;Segoe UI&quot;, sans-serif;font-size:16px;font-weight:400;text-anchor:start;dominant-baseline:auto"/>
+<text x="340" y="490" text-anchor="middle" dominant-baseline="central" style="fill:rgb(113, 43, 19);stroke:none;color:rgb(0, 0, 0);stroke-width:1px;stroke-linecap:butt;stroke-linejoin:miter;opacity:1;font-family:&quot;Anthropic Sans&quot;, -apple-system, BlinkMacSystemFont, &quot;Segoe UI&quot;, sans-serif;font-size:14px;font-weight:500;text-anchor:middle;dominant-baseline:central">6. Store in inverted index</text>
+<text x="340" y="508" text-anchor="middle" dominant-baseline="central" style="fill:rgb(153, 60, 29);stroke:none;color:rgb(0, 0, 0);stroke-width:1px;stroke-linecap:butt;stroke-linejoin:miter;opacity:1;font-family:&quot;Anthropic Sans&quot;, -apple-system, BlinkMacSystemFont, &quot;Segoe UI&quot;, sans-serif;font-size:12px;font-weight:400;text-anchor:middle;dominant-baseline:central">Same infra as BM25, smarter words</text>
+</g>
+
+<rect x="40" y="580" width="14" height="14" rx="3" style="fill:rgb(238, 237, 254);stroke:rgb(83, 74, 183);color:rgb(0, 0, 0);stroke-width:1px;stroke-linecap:butt;stroke-linejoin:miter;opacity:1;font-family:&quot;Anthropic Sans&quot;, -apple-system, BlinkMacSystemFont, &quot;Segoe UI&quot;, sans-serif;font-size:16px;font-weight:400;text-anchor:start;dominant-baseline:auto"/>
+<text x="62" y="591" style="fill:rgb(61, 61, 58);stroke:none;color:rgb(0, 0, 0);stroke-width:1px;stroke-linecap:butt;stroke-linejoin:miter;opacity:1;font-family:&quot;Anthropic Sans&quot;, -apple-system, BlinkMacSystemFont, &quot;Segoe UI&quot;, sans-serif;font-size:12px;font-weight:400;text-anchor:start;dominant-baseline:auto">Reading the text</text>
+<rect x="220" y="580" width="14" height="14" rx="3" style="fill:rgb(225, 245, 238);stroke:rgb(15, 110, 86);color:rgb(0, 0, 0);stroke-width:1px;stroke-linecap:butt;stroke-linejoin:miter;opacity:1;font-family:&quot;Anthropic Sans&quot;, -apple-system, BlinkMacSystemFont, &quot;Segoe UI&quot;, sans-serif;font-size:16px;font-weight:400;text-anchor:start;dominant-baseline:auto"/>
+<text x="242" y="591" style="fill:rgb(61, 61, 58);stroke:none;color:rgb(0, 0, 0);stroke-width:1px;stroke-linecap:butt;stroke-linejoin:miter;opacity:1;font-family:&quot;Anthropic Sans&quot;, -apple-system, BlinkMacSystemFont, &quot;Segoe UI&quot;, sans-serif;font-size:12px;font-weight:400;text-anchor:start;dominant-baseline:auto">Expanding meaning</text>
+<rect x="430" y="580" width="14" height="14" rx="3" style="fill:rgb(250, 236, 231);stroke:rgb(153, 60, 29);color:rgb(0, 0, 0);stroke-width:1px;stroke-linecap:butt;stroke-linejoin:miter;opacity:1;font-family:&quot;Anthropic Sans&quot;, -apple-system, BlinkMacSystemFont, &quot;Segoe UI&quot;, sans-serif;font-size:16px;font-weight:400;text-anchor:start;dominant-baseline:auto"/>
+<text x="452" y="591" style="fill:rgb(61, 61, 58);stroke:none;color:rgb(0, 0, 0);stroke-width:1px;stroke-linecap:butt;stroke-linejoin:miter;opacity:1;font-family:&quot;Anthropic Sans&quot;, -apple-system, BlinkMacSystemFont, &quot;Segoe UI&quot;, sans-serif;font-size:12px;font-weight:400;text-anchor:start;dominant-baseline:auto">Packing for search</text>
+</svg>
+</div>
+
+<h3>Step 1: Turn text into tokens</h3>
+
+<p>First, SPLADE breaks your text into small pieces called tokens using a fixed vocabulary of about 30,000 entries. The word &ldquo;cheese&rdquo; becomes token 8808. &ldquo;Mac&rdquo; becomes token 6097. This is standard stuff, similar to what any language model does.</p>
+
+<h3>Step 2: Read the sentence in context</h3>
+
+<p>The tokens pass through BERT's encoder, which builds a rich understanding of each word based on the words around it. At this stage, the model knows that in &ldquo;Mac and cheese,&rdquo; the word &ldquo;Mac&rdquo; refers to food, not a computer. This contextual awareness is the foundation for everything that follows.</p>
+
+<h3>Step 3: At each position, ask what else could fit here</h3>
+
+<p>This is where the magic happens. BERT was trained to predict masked words in a sentence. So at each position in the text, the model looks at the context and scores every word in its 30,000-word vocabulary for how well it fits.</p>
+
+<p>At the position where &ldquo;cheese&rdquo; appears, it considers words like &ldquo;dairy,&rdquo; &ldquo;food,&rdquo; &ldquo;restaurant,&rdquo; &ldquo;milk,&rdquo; &ldquo;grated.&rdquo; At the position where &ldquo;parmesan&rdquo; would naturally fit (had it been written), the model recognizes the affinity.</p>
+
+<p>Words that don't fit get a score of zero and are discarded. Only the fitting ones survive.</p>
+
+<div class="diagram">
+<svg viewBox="0 0 600 155" xmlns="http://www.w3.org/2000/svg" style="max-width:560px">
+  <rect x="10" y="10" width="560" height="135" fill="#f9f9f9" stroke="#ccc" stroke-width="1" rx="6"/>
+  <text x="290" y="34" text-anchor="middle" font-family="Georgia, serif" font-size="14" font-weight="700">&ldquo;Grated hard cheese&rdquo;</text>
+  <line x1="20" y1="46" x2="560" y2="46" stroke="#ccc" stroke-dasharray="3,3"/>
+
+  <text x="75" y="68" text-anchor="middle" font-family="Helvetica, sans-serif" font-size="11" fill="#555">grated</text>
+  <line x1="75" y1="72" x2="75" y2="88" stroke="#888" stroke-width="1"/>
+  <text x="75" y="105" text-anchor="middle" font-family="Helvetica, sans-serif" font-size="10">shredded</text>
+  <text x="75" y="120" text-anchor="middle" font-family="Helvetica, sans-serif" font-size="10">sliced</text>
+  <text x="75" y="135" text-anchor="middle" font-family="Helvetica, sans-serif" font-size="10">ground</text>
+
+  <text x="210" y="68" text-anchor="middle" font-family="Helvetica, sans-serif" font-size="11" fill="#555">hard</text>
+  <line x1="210" y1="72" x2="210" y2="88" stroke="#888" stroke-width="1"/>
+  <text x="210" y="105" text-anchor="middle" font-family="Helvetica, sans-serif" font-size="10">aged</text>
+  <text x="210" y="120" text-anchor="middle" font-family="Helvetica, sans-serif" font-size="10">firm</text>
+  <text x="210" y="135" text-anchor="middle" font-family="Helvetica, sans-serif" font-size="10">mature</text>
+
+  <text x="400" y="68" text-anchor="middle" font-family="Helvetica, sans-serif" font-size="11" fill="#555">cheese</text>
+  <line x1="400" y1="72" x2="400" y2="88" stroke="#888" stroke-width="1"/>
+  <text x="400" y="105" text-anchor="middle" font-family="Helvetica, sans-serif" font-size="10">parmesan</text>
+  <text x="400" y="120" text-anchor="middle" font-family="Helvetica, sans-serif" font-size="10">dairy</text>
+  <text x="400" y="135" text-anchor="middle" font-family="Helvetica, sans-serif" font-size="10">cheddar</text>
+</svg>
+<div class="caption">At each position, the model imagines other words that could fit. &ldquo;Parmesan&rdquo; naturally appears as a fit for the &ldquo;cheese&rdquo; position.</div>
+</div>
+
+<h3>Step 4: Assign importance scores</h3>
+
+<p>Not every candidate word is equally important. The model assigns a weight to each. &ldquo;Parmesan&rdquo; at the &ldquo;cheese&rdquo; position might score very high. &ldquo;Cheddar&rdquo; also fits, but slightly lower. Words that barely fit get low weights. Words that don't fit at all get zero and vanish from the representation.</p>
+
+<h3>Step 5: Combine everything into one sparse vector</h3>
+
+<p>The scores are aggregated across all positions. If &ldquo;dairy&rdquo; comes up as a good fit at multiple positions, all those scores combine. The result is a single sparse vector of roughly 30,000 entries, where only a few dozen have non-zero values. These are the words that represent the document, including words that were never in the original text.</p>
+
+<h3>Step 6: Store it in a standard inverted index</h3>
+
+<p>Here's the clever part. Even though this vector is 30,000 dimensions wide, it's stored exactly like a traditional search index. For each word with a non-zero weight, the document ID gets added to that word's posting list. When a query comes in, the engine looks up the query's words, finds matching documents, and scores them using the weights. Same infrastructure as BM25. Smarter vocabulary.</p>
+
+<div class="pullquote">
+&ldquo;SPLADE upgrades the vocabulary without changing the engine. Every optimization that made BM25 fast still applies.&rdquo;
+</div>
+
+<hr>
+
+<h2>Back to our grocery store</h2>
+
+<p>Let's revisit the parmesan problem with SPLADE in the picture.</p>
+
+<p><strong>At index time,</strong> each product description went through SPLADE and got expanded:</p>
+
+<ul>
+  <li>&ldquo;Grated hard cheese&rdquo; got tagged with: parmesan, dairy, cheddar, shredded, aged, topping, food</li>
+  <li>&ldquo;Aged Italian cheese&rdquo; got tagged with: parmesan, italian, dairy, aged, hard, cheese, imported</li>
+  <li>&ldquo;Shredded dairy topping&rdquo; got tagged with: cheese, parmesan, grated, dairy, topping, food</li>
+</ul>
+
+<p><strong>At query time,</strong> the user types &ldquo;parmesan.&rdquo; SPLADE expands it: parmesan, cheese, dairy, grated, italian, food, topping, hard, aged.</p>
+
+<div class="diagram">
+  <svg width="100%" viewBox="0 0 680 420" role="img" style="" xmlns="http://www.w3.org/2000/svg">
+<title style="fill:rgb(0, 0, 0);stroke:none;color:rgb(0, 0, 0);stroke-width:1px;stroke-linecap:butt;stroke-linejoin:miter;opacity:1;font-family:&quot;Anthropic Sans&quot;, -apple-system, BlinkMacSystemFont, &quot;Segoe UI&quot;, sans-serif;font-size:16px;font-weight:400;text-anchor:start;dominant-baseline:auto">Query and document expansion bridging vocabulary mismatch</title>
+<desc style="fill:rgb(0, 0, 0);stroke:none;color:rgb(0, 0, 0);stroke-width:1px;stroke-linecap:butt;stroke-linejoin:miter;opacity:1;font-family:&quot;Anthropic Sans&quot;, -apple-system, BlinkMacSystemFont, &quot;Segoe UI&quot;, sans-serif;font-size:16px;font-weight:400;text-anchor:start;dominant-baseline:auto">A query for "parmesan" and a document containing "grated hard cheese" each get expanded by SPLADE into related terms. The expanded sets overlap on words like parmesan, cheese, and dairy, allowing a match that plain keyword search would miss.</desc>
+<defs><marker id="arrow" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse"><path d="M2 1L8 5L2 9" fill="none" stroke="context-stroke" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"/></marker><mask id="imagine-text-gaps-eutecl" maskUnits="userSpaceOnUse"><rect x="0" y="0" width="680" height="420" fill="white"/><rect x="83.17500305175781" y="29.200000762939453" width="133.9599151611328" height="21.600000381469727" fill="black" rx="2"/><rect x="440.125" y="29.200000762939453" width="180.0618133544922" height="21.600000381469727" fill="black" rx="2"/><rect x="96.51250457763672" y="64" width="107.20592498779297" height="19.199999809265137" fill="black" rx="2"/><rect x="476.51251220703125" y="64" width="107.2059097290039" height="19.199999809265137" fill="black" rx="2"/><rect x="69.8187484741211" y="106.4000015258789" width="160.3625030517578" height="21.600000381469727" fill="black" rx="2"/><rect x="117.9437484741211" y="134" width="64.1479606628418" height="19.199999809265137" fill="black" rx="2"/><rect x="124.80000305175781" y="154" width="49.845985412597656" height="19.199999809265137" fill="black" rx="2"/><rect x="130.85000610351562" y="174" width="37.85197830200195" height="19.199999809265137" fill="black" rx="2"/><rect x="126.6875" y="194" width="45.82500076293945" height="19.199999809265137" fill="black" rx="2"/><rect x="128.8125" y="214" width="42.40998458862305" height="19.199999809265137" fill="black" rx="2"/><rect x="132.24375915527344" y="234" width="34.71249961853027" height="19.199999809265137" fill="black" rx="2"/><rect x="456.9875183105469" y="106.4000015258789" width="146.02500915527344" height="21.600000381469727" fill="black" rx="2"/><rect x="506.6875" y="134" width="45.82500076293945" height="19.199999809265137" fill="black" rx="2"/><rect x="513" y="154" width="34" height="19.199999809265137" fill="black" rx="2"/><rect x="504.8000183105469" y="174" width="49.84599685668945" height="19.199999809265137" fill="black" rx="2"/><rect x="497.9437561035156" y="194" width="64.14794921875" height="19.199999809265137" fill="black" rx="2"/><rect x="510.85003662109375" y="214" width="37.85195350646973" height="19.199999809265137" fill="black" rx="2"/><rect x="511.39373779296875" y="234" width="36.41250038146973" height="19.199999809265137" fill="black" rx="2"/><rect x="269.35626220703125" y="329.20001220703125" width="140.51988220214844" height="21.600000381469727" fill="black" rx="2"/><rect x="239.09375" y="348.3999938964844" width="202.1658172607422" height="19.199999809265137" fill="black" rx="2"/></mask></defs>
+
+<g style="fill:rgb(0, 0, 0);stroke:none;color:rgb(0, 0, 0);stroke-width:1px;stroke-linecap:butt;stroke-linejoin:miter;opacity:1;font-family:&quot;Anthropic Sans&quot;, -apple-system, BlinkMacSystemFont, &quot;Segoe UI&quot;, sans-serif;font-size:16px;font-weight:400;text-anchor:start;dominant-baseline:auto">
+<rect x="40" y="20" width="220" height="40" rx="8" stroke-width="0.5" style="fill:rgb(241, 239, 232);stroke:rgb(95, 94, 90);color:rgb(0, 0, 0);stroke-width:0.5px;stroke-linecap:butt;stroke-linejoin:miter;opacity:1;font-family:&quot;Anthropic Sans&quot;, -apple-system, BlinkMacSystemFont, &quot;Segoe UI&quot;, sans-serif;font-size:16px;font-weight:400;text-anchor:start;dominant-baseline:auto"/>
+<text x="150" y="40" text-anchor="middle" dominant-baseline="central" style="fill:rgb(68, 68, 65);stroke:none;color:rgb(0, 0, 0);stroke-width:1px;stroke-linecap:butt;stroke-linejoin:miter;opacity:1;font-family:&quot;Anthropic Sans&quot;, -apple-system, BlinkMacSystemFont, &quot;Segoe UI&quot;, sans-serif;font-size:14px;font-weight:500;text-anchor:middle;dominant-baseline:central">Query: "parmesan"</text>
+</g>
+<g style="fill:rgb(0, 0, 0);stroke:none;color:rgb(0, 0, 0);stroke-width:1px;stroke-linecap:butt;stroke-linejoin:miter;opacity:1;font-family:&quot;Anthropic Sans&quot;, -apple-system, BlinkMacSystemFont, &quot;Segoe UI&quot;, sans-serif;font-size:16px;font-weight:400;text-anchor:start;dominant-baseline:auto">
+<rect x="420" y="20" width="220" height="40" rx="8" stroke-width="0.5" style="fill:rgb(241, 239, 232);stroke:rgb(95, 94, 90);color:rgb(0, 0, 0);stroke-width:0.5px;stroke-linecap:butt;stroke-linejoin:miter;opacity:1;font-family:&quot;Anthropic Sans&quot;, -apple-system, BlinkMacSystemFont, &quot;Segoe UI&quot;, sans-serif;font-size:16px;font-weight:400;text-anchor:start;dominant-baseline:auto"/>
+<text x="530" y="40" text-anchor="middle" dominant-baseline="central" style="fill:rgb(68, 68, 65);stroke:none;color:rgb(0, 0, 0);stroke-width:1px;stroke-linecap:butt;stroke-linejoin:miter;opacity:1;font-family:&quot;Anthropic Sans&quot;, -apple-system, BlinkMacSystemFont, &quot;Segoe UI&quot;, sans-serif;font-size:14px;font-weight:500;text-anchor:middle;dominant-baseline:central">Doc: "grated hard cheese"</text>
+</g>
+
+<line x1="150" y1="60" x2="150" y2="95" marker-end="url(#arrow)" mask="url(#imagine-text-gaps-eutecl)" style="fill:none;stroke:rgb(115, 114, 108);color:rgb(0, 0, 0);stroke-width:1.5px;stroke-linecap:butt;stroke-linejoin:miter;opacity:1;font-family:&quot;Anthropic Sans&quot;, -apple-system, BlinkMacSystemFont, &quot;Segoe UI&quot;, sans-serif;font-size:16px;font-weight:400;text-anchor:start;dominant-baseline:auto"/>
+<line x1="530" y1="60" x2="530" y2="95" marker-end="url(#arrow)" mask="url(#imagine-text-gaps-eutecl)" style="fill:none;stroke:rgb(115, 114, 108);color:rgb(0, 0, 0);stroke-width:1.5px;stroke-linecap:butt;stroke-linejoin:miter;opacity:1;font-family:&quot;Anthropic Sans&quot;, -apple-system, BlinkMacSystemFont, &quot;Segoe UI&quot;, sans-serif;font-size:16px;font-weight:400;text-anchor:start;dominant-baseline:auto"/>
+<text x="150" y="78" text-anchor="middle" style="fill:rgb(61, 61, 58);stroke:none;color:rgb(0, 0, 0);stroke-width:1px;stroke-linecap:butt;stroke-linejoin:miter;opacity:1;font-family:&quot;Anthropic Sans&quot;, -apple-system, BlinkMacSystemFont, &quot;Segoe UI&quot;, sans-serif;font-size:12px;font-weight:400;text-anchor:middle;dominant-baseline:auto">SPLADE expands</text>
+<text x="530" y="78" text-anchor="middle" style="fill:rgb(61, 61, 58);stroke:none;color:rgb(0, 0, 0);stroke-width:1px;stroke-linecap:butt;stroke-linejoin:miter;opacity:1;font-family:&quot;Anthropic Sans&quot;, -apple-system, BlinkMacSystemFont, &quot;Segoe UI&quot;, sans-serif;font-size:12px;font-weight:400;text-anchor:middle;dominant-baseline:auto">SPLADE expands</text>
+
+<g style="fill:rgb(0, 0, 0);stroke:none;color:rgb(0, 0, 0);stroke-width:1px;stroke-linecap:butt;stroke-linejoin:miter;opacity:1;font-family:&quot;Anthropic Sans&quot;, -apple-system, BlinkMacSystemFont, &quot;Segoe UI&quot;, sans-serif;font-size:16px;font-weight:400;text-anchor:start;dominant-baseline:auto">
+<rect x="30" y="100" width="240" height="170" rx="12" stroke-width="0.5" style="fill:rgb(238, 237, 254);stroke:rgb(83, 74, 183);color:rgb(0, 0, 0);stroke-width:0.5px;stroke-linecap:butt;stroke-linejoin:miter;opacity:1;font-family:&quot;Anthropic Sans&quot;, -apple-system, BlinkMacSystemFont, &quot;Segoe UI&quot;, sans-serif;font-size:16px;font-weight:400;text-anchor:start;dominant-baseline:auto"/>
+<text x="150" y="122" text-anchor="middle" style="fill:rgb(60, 52, 137);stroke:none;color:rgb(0, 0, 0);stroke-width:1px;stroke-linecap:butt;stroke-linejoin:miter;opacity:1;font-family:&quot;Anthropic Sans&quot;, -apple-system, BlinkMacSystemFont, &quot;Segoe UI&quot;, sans-serif;font-size:14px;font-weight:500;text-anchor:middle;dominant-baseline:auto">Expanded query terms</text>
+<text x="150" y="148" text-anchor="middle" style="fill:rgb(83, 74, 183);stroke:none;color:rgb(0, 0, 0);stroke-width:1px;stroke-linecap:butt;stroke-linejoin:miter;opacity:1;font-family:&quot;Anthropic Sans&quot;, -apple-system, BlinkMacSystemFont, &quot;Segoe UI&quot;, sans-serif;font-size:12px;font-weight:400;text-anchor:middle;dominant-baseline:auto">parmesan</text>
+<text x="150" y="168" text-anchor="middle" style="fill:rgb(83, 74, 183);stroke:none;color:rgb(0, 0, 0);stroke-width:1px;stroke-linecap:butt;stroke-linejoin:miter;opacity:1;font-family:&quot;Anthropic Sans&quot;, -apple-system, BlinkMacSystemFont, &quot;Segoe UI&quot;, sans-serif;font-size:12px;font-weight:400;text-anchor:middle;dominant-baseline:auto">cheese</text>
+<text x="150" y="188" text-anchor="middle" style="fill:rgb(83, 74, 183);stroke:none;color:rgb(0, 0, 0);stroke-width:1px;stroke-linecap:butt;stroke-linejoin:miter;opacity:1;font-family:&quot;Anthropic Sans&quot;, -apple-system, BlinkMacSystemFont, &quot;Segoe UI&quot;, sans-serif;font-size:12px;font-weight:400;text-anchor:middle;dominant-baseline:auto">dairy</text>
+<text x="150" y="208" text-anchor="middle" style="fill:rgb(83, 74, 183);stroke:none;color:rgb(0, 0, 0);stroke-width:1px;stroke-linecap:butt;stroke-linejoin:miter;opacity:1;font-family:&quot;Anthropic Sans&quot;, -apple-system, BlinkMacSystemFont, &quot;Segoe UI&quot;, sans-serif;font-size:12px;font-weight:400;text-anchor:middle;dominant-baseline:auto">grated</text>
+<text x="150" y="228" text-anchor="middle" style="fill:rgb(83, 74, 183);stroke:none;color:rgb(0, 0, 0);stroke-width:1px;stroke-linecap:butt;stroke-linejoin:miter;opacity:1;font-family:&quot;Anthropic Sans&quot;, -apple-system, BlinkMacSystemFont, &quot;Segoe UI&quot;, sans-serif;font-size:12px;font-weight:400;text-anchor:middle;dominant-baseline:auto">italian</text>
+<text x="150" y="248" text-anchor="middle" style="fill:rgb(83, 74, 183);stroke:none;color:rgb(0, 0, 0);stroke-width:1px;stroke-linecap:butt;stroke-linejoin:miter;opacity:1;font-family:&quot;Anthropic Sans&quot;, -apple-system, BlinkMacSystemFont, &quot;Segoe UI&quot;, sans-serif;font-size:12px;font-weight:400;text-anchor:middle;dominant-baseline:auto">food</text>
+</g>
+
+<g style="fill:rgb(0, 0, 0);stroke:none;color:rgb(0, 0, 0);stroke-width:1px;stroke-linecap:butt;stroke-linejoin:miter;opacity:1;font-family:&quot;Anthropic Sans&quot;, -apple-system, BlinkMacSystemFont, &quot;Segoe UI&quot;, sans-serif;font-size:16px;font-weight:400;text-anchor:start;dominant-baseline:auto">
+<rect x="410" y="100" width="240" height="170" rx="12" stroke-width="0.5" style="fill:rgb(238, 237, 254);stroke:rgb(83, 74, 183);color:rgb(0, 0, 0);stroke-width:0.5px;stroke-linecap:butt;stroke-linejoin:miter;opacity:1;font-family:&quot;Anthropic Sans&quot;, -apple-system, BlinkMacSystemFont, &quot;Segoe UI&quot;, sans-serif;font-size:16px;font-weight:400;text-anchor:start;dominant-baseline:auto"/>
+<text x="530" y="122" text-anchor="middle" style="fill:rgb(60, 52, 137);stroke:none;color:rgb(0, 0, 0);stroke-width:1px;stroke-linecap:butt;stroke-linejoin:miter;opacity:1;font-family:&quot;Anthropic Sans&quot;, -apple-system, BlinkMacSystemFont, &quot;Segoe UI&quot;, sans-serif;font-size:14px;font-weight:500;text-anchor:middle;dominant-baseline:auto">Expanded doc terms</text>
+<text x="530" y="148" text-anchor="middle" style="fill:rgb(83, 74, 183);stroke:none;color:rgb(0, 0, 0);stroke-width:1px;stroke-linecap:butt;stroke-linejoin:miter;opacity:1;font-family:&quot;Anthropic Sans&quot;, -apple-system, BlinkMacSystemFont, &quot;Segoe UI&quot;, sans-serif;font-size:12px;font-weight:400;text-anchor:middle;dominant-baseline:auto">grated</text>
+<text x="530" y="168" text-anchor="middle" style="fill:rgb(83, 74, 183);stroke:none;color:rgb(0, 0, 0);stroke-width:1px;stroke-linecap:butt;stroke-linejoin:miter;opacity:1;font-family:&quot;Anthropic Sans&quot;, -apple-system, BlinkMacSystemFont, &quot;Segoe UI&quot;, sans-serif;font-size:12px;font-weight:400;text-anchor:middle;dominant-baseline:auto">hard</text>
+<text x="530" y="188" text-anchor="middle" style="fill:rgb(83, 74, 183);stroke:none;color:rgb(0, 0, 0);stroke-width:1px;stroke-linecap:butt;stroke-linejoin:miter;opacity:1;font-family:&quot;Anthropic Sans&quot;, -apple-system, BlinkMacSystemFont, &quot;Segoe UI&quot;, sans-serif;font-size:12px;font-weight:400;text-anchor:middle;dominant-baseline:auto">cheese</text>
+<text x="530" y="208" text-anchor="middle" style="fill:rgb(83, 74, 183);stroke:none;color:rgb(0, 0, 0);stroke-width:1px;stroke-linecap:butt;stroke-linejoin:miter;opacity:1;font-family:&quot;Anthropic Sans&quot;, -apple-system, BlinkMacSystemFont, &quot;Segoe UI&quot;, sans-serif;font-size:12px;font-weight:400;text-anchor:middle;dominant-baseline:auto">parmesan</text>
+<text x="530" y="228" text-anchor="middle" style="fill:rgb(83, 74, 183);stroke:none;color:rgb(0, 0, 0);stroke-width:1px;stroke-linecap:butt;stroke-linejoin:miter;opacity:1;font-family:&quot;Anthropic Sans&quot;, -apple-system, BlinkMacSystemFont, &quot;Segoe UI&quot;, sans-serif;font-size:12px;font-weight:400;text-anchor:middle;dominant-baseline:auto">dairy</text>
+<text x="530" y="248" text-anchor="middle" style="fill:rgb(83, 74, 183);stroke:none;color:rgb(0, 0, 0);stroke-width:1px;stroke-linecap:butt;stroke-linejoin:miter;opacity:1;font-family:&quot;Anthropic Sans&quot;, -apple-system, BlinkMacSystemFont, &quot;Segoe UI&quot;, sans-serif;font-size:12px;font-weight:400;text-anchor:middle;dominant-baseline:auto">aged</text>
+</g>
+
+<line x1="270" y1="148" x2="410" y2="208" stroke="#7F77DD" stroke-width="2" opacity="0.7" style="fill:rgb(0, 0, 0);stroke:rgb(127, 119, 221);color:rgb(0, 0, 0);stroke-width:2px;stroke-linecap:butt;stroke-linejoin:miter;opacity:0.7;font-family:&quot;Anthropic Sans&quot;, -apple-system, BlinkMacSystemFont, &quot;Segoe UI&quot;, sans-serif;font-size:16px;font-weight:400;text-anchor:start;dominant-baseline:auto"/>
+<line x1="270" y1="168" x2="410" y2="188" stroke="#7F77DD" stroke-width="2" opacity="0.7" style="fill:rgb(0, 0, 0);stroke:rgb(127, 119, 221);color:rgb(0, 0, 0);stroke-width:2px;stroke-linecap:butt;stroke-linejoin:miter;opacity:0.7;font-family:&quot;Anthropic Sans&quot;, -apple-system, BlinkMacSystemFont, &quot;Segoe UI&quot;, sans-serif;font-size:16px;font-weight:400;text-anchor:start;dominant-baseline:auto"/>
+<line x1="270" y1="188" x2="410" y2="228" stroke="#7F77DD" stroke-width="2" opacity="0.7" style="fill:rgb(0, 0, 0);stroke:rgb(127, 119, 221);color:rgb(0, 0, 0);stroke-width:2px;stroke-linecap:butt;stroke-linejoin:miter;opacity:0.7;font-family:&quot;Anthropic Sans&quot;, -apple-system, BlinkMacSystemFont, &quot;Segoe UI&quot;, sans-serif;font-size:16px;font-weight:400;text-anchor:start;dominant-baseline:auto"/>
+<line x1="270" y1="208" x2="410" y2="148" stroke="#7F77DD" stroke-width="2" opacity="0.7" style="fill:rgb(0, 0, 0);stroke:rgb(127, 119, 221);color:rgb(0, 0, 0);stroke-width:2px;stroke-linecap:butt;stroke-linejoin:miter;opacity:0.7;font-family:&quot;Anthropic Sans&quot;, -apple-system, BlinkMacSystemFont, &quot;Segoe UI&quot;, sans-serif;font-size:16px;font-weight:400;text-anchor:start;dominant-baseline:auto"/>
+
+<g style="fill:rgb(0, 0, 0);stroke:none;color:rgb(0, 0, 0);stroke-width:1px;stroke-linecap:butt;stroke-linejoin:miter;opacity:1;font-family:&quot;Anthropic Sans&quot;, -apple-system, BlinkMacSystemFont, &quot;Segoe UI&quot;, sans-serif;font-size:16px;font-weight:400;text-anchor:start;dominant-baseline:auto">
+<rect x="220" y="320" width="240" height="56" rx="8" stroke-width="0.5" style="fill:rgb(225, 245, 238);stroke:rgb(15, 110, 86);color:rgb(0, 0, 0);stroke-width:0.5px;stroke-linecap:butt;stroke-linejoin:miter;opacity:1;font-family:&quot;Anthropic Sans&quot;, -apple-system, BlinkMacSystemFont, &quot;Segoe UI&quot;, sans-serif;font-size:16px;font-weight:400;text-anchor:start;dominant-baseline:auto"/>
+<text x="340" y="340" text-anchor="middle" dominant-baseline="central" style="fill:rgb(8, 80, 65);stroke:none;color:rgb(0, 0, 0);stroke-width:1px;stroke-linecap:butt;stroke-linejoin:miter;opacity:1;font-family:&quot;Anthropic Sans&quot;, -apple-system, BlinkMacSystemFont, &quot;Segoe UI&quot;, sans-serif;font-size:14px;font-weight:500;text-anchor:middle;dominant-baseline:central">Shared terms found</text>
+<text x="340" y="358" text-anchor="middle" dominant-baseline="central" style="fill:rgb(15, 110, 86);stroke:none;color:rgb(0, 0, 0);stroke-width:1px;stroke-linecap:butt;stroke-linejoin:miter;opacity:1;font-family:&quot;Anthropic Sans&quot;, -apple-system, BlinkMacSystemFont, &quot;Segoe UI&quot;, sans-serif;font-size:12px;font-weight:400;text-anchor:middle;dominant-baseline:central">Document now matches the query</text>
+</g>
+<line x1="150" y1="270" x2="280" y2="320" stroke="var(--t)" stroke-width="0.5" marker-end="url(#arrow)" opacity="0.5" style="fill:rgb(0, 0, 0);stroke:rgb(115, 114, 108);color:rgb(0, 0, 0);stroke-width:0.5px;stroke-linecap:butt;stroke-linejoin:miter;opacity:0.5;font-family:&quot;Anthropic Sans&quot;, -apple-system, BlinkMacSystemFont, &quot;Segoe UI&quot;, sans-serif;font-size:16px;font-weight:400;text-anchor:start;dominant-baseline:auto"/>
+<line x1="530" y1="270" x2="400" y2="320" stroke="var(--t)" stroke-width="0.5" marker-end="url(#arrow)" opacity="0.5" style="fill:rgb(0, 0, 0);stroke:rgb(115, 114, 108);color:rgb(0, 0, 0);stroke-width:0.5px;stroke-linecap:butt;stroke-linejoin:miter;opacity:0.5;font-family:&quot;Anthropic Sans&quot;, -apple-system, BlinkMacSystemFont, &quot;Segoe UI&quot;, sans-serif;font-size:16px;font-weight:400;text-anchor:start;dominant-baseline:auto"/>
+</svg>
+</div>
+
+<p>Now when the search runs, all three products match. They share expanded terms like &ldquo;parmesan,&rdquo; &ldquo;dairy,&rdquo; &ldquo;cheese,&rdquo; &ldquo;grated&rdquo; with the query. The products that were invisible to BM25 are now visible and ranked correctly. The user finds what they need. The store makes the sale.</p>
+
+<hr>
+
+<h2>The next version: SPLADE++</h2>
+
+<p>The original SPLADE was already a breakthrough. But a year later, the same team released <strong>SPLADE++</strong> with three improvements that pushed quality significantly higher.</p>
+
+<h3>A better starting point</h3>
+<p>SPLADE++ starts from a stronger base model called CoCondenser. Think of it as BERT that did extra homework: additional training that made it especially good at understanding relationships between sentences. Starting from this stronger foundation, SPLADE++ immediately performed better.</p>
+
+<h3>Learning from a teacher</h3>
+<p>SPLADE++ uses a technique called knowledge distillation. A large, slow, very accurate model scores millions of query-document pairs, capturing not just which documents are relevant but how relevant they are relative to each other. SPLADE++ then trains to mimic those scores. It's like learning to cook by watching a master chef, not just reading recipes. The student never surpasses the master, but it gets much closer than it would on its own.</p>
+
+<p>The team tried two approaches. SelfDistil, where one SPLADE model teaches another. And EnsembleDistil, where multiple teachers combine their knowledge. EnsembleDistil performed better: two teachers know more than one.</p>
+
+<h3>Harder training examples</h3>
+<p>Most models train on easy negatives, documents that are clearly irrelevant. But real-world search is mostly ambiguous. SPLADE++ introduced hard negative mining: it deliberately picks documents that look almost relevant but aren't, and trains the model to tell the difference. Like a pilot training on simulated emergencies instead of perfect weather.</p>
+
+<hr>
+
+<h2>Where SPLADE++ has trouble</h2>
+
+<p>No model is perfect. SPLADE++ has a few quirks worth knowing about.</p>
+
+<h3>Tokens aren't words</h3>
+<p>SPLADE works with subword tokens, not whole words. &ldquo;Parmesan&rdquo; gets broken into &ldquo;par&rdquo; + &ldquo;##mes&rdquo; + &ldquo;##an.&rdquo; &ldquo;Grated&rdquo; becomes &ldquo;gr&rdquo; + &ldquo;##ated.&rdquo; This makes it harder to look at a match and immediately understand why it happened. You're reading pieces of words, not the words themselves.</p>
+
+<h3>Expansion sometimes overreaches</h3>
+<p>Because SPLADE++ expands aggressively, it can add words that don't feel relevant. &ldquo;Mac and cheese&rdquo; might get expanded with &ldquo;apple&rdquo; or &ldquo;brand&rdquo;, words that relate statistically but not meaningfully. This makes results harder to explain and the vectors heavier.</p>
+
+<p>The fix is fine-tuning. If you train SPLADE++ on your own domain (say, grocery products) it learns that &ldquo;mac&rdquo; expands to &ldquo;pasta&rdquo; and &ldquo;dinner,&rdquo; not &ldquo;computer.&rdquo; Fine-tuning aligns the expansion with your world.</p>
+
+<hr>
+
+<h2>Alternatives to SPLADE++</h2>
+
+<p>SPLADE++ is the most famous sparse neural retriever, but it's not the only game in town. Qdrant has open-sourced two alternatives that take a different approach.</p>
+
+<p><strong>miniCOIL</strong> is my current recommendation for most new projects. It behaves like BM25 but with contextual ranking. For the query &ldquo;apple slicer,&rdquo; miniCOIL ranks &ldquo;apple cutter&rdquo; higher than &ldquo;apple charger&rdquo; because it understands &ldquo;apple&rdquo; as a fruit in context. It only matches exact words, so you keep full explainability but the ranking of those matches reflects meaning.</p>
+
+<p><strong>BM42</strong> is a lighter alternative built on the BM25 formula itself, using attention weights from a transformer instead of raw term frequency.</p>
+
+<p><strong>When to use miniCOIL:</strong> when you need exact keyword matches (common in e-commerce, legal, medical) but want contextual ranking. <strong>When not to:</strong> when queries and relevant documents share no keywords at all. In that case, SPLADE's synonym expansion is exactly what you need.</p>
+
+<hr>
+
+<h2>Which one fits your use case?</h2>
+
+<table>
+  <thead>
+    <tr>
+      <th></th>
+      <th>BM25</th>
+      <th>miniCOIL</th>
+      <th>SPLADE</th>
+    </tr>
+  </thead>
+  <tbody>
+    <tr>
+      <td><strong>How it matches</strong></td>
+      <td>Exact words</td>
+      <td>Exact words</td>
+      <td>Words + synonyms</td>
+    </tr>
+    <tr>
+      <td><strong>Works out of the box</strong></td>
+      <td>Any language, any topic</td>
+      <td>English mostly</td>
+      <td>English mostly; needs fine-tuning for specialized domains</td>
+    </tr>
+    <tr>
+      <td><strong>Can you explain results?</strong></td>
+      <td>Yes, easily</td>
+      <td>Mostly yes</td>
+      <td>Harder without fine-tuning</td>
+    </tr>
+    <tr>
+      <td><strong>Speed</strong></td>
+      <td>Instant</td>
+      <td>Fast</td>
+      <td>Moderate</td>
+    </tr>
+    <tr>
+      <td><strong>Vector size</strong></td>
+      <td>Very compact</td>
+      <td>Compact</td>
+      <td>Larger (~8x BM25)</td>
+    </tr>
+    <tr>
+      <td><strong>Best for</strong></td>
+      <td>Simple, fast, any domain</td>
+      <td>BM25 upgrade with smarter ranking</td>
+      <td>When synonym matching matters</td>
+    </tr>
+    <tr>
+      <td><strong>Example: &ldquo;apple slicer&rdquo;</strong></td>
+      <td>&ldquo;apple charger&rdquo; and &ldquo;apple cutter&rdquo; ranked equally</td>
+      <td>&ldquo;apple cutter&rdquo; ranked higher (understands fruit)</td>
+      <td>Can match &ldquo;fruit peeler&rdquo; with no keyword overlap</td>
+    </tr>
+  </tbody>
+</table>
+
+<hr>
+
+<h2>Wrapping up</h2>
+
+<p>Let's come back to where we started. The user searching for &ldquo;parmesan.&rdquo; The store selling &ldquo;grated hard cheese.&rdquo; The search engine returning nothing.</p>
+
+<p>This gap, between what users say and what documents contain, is the central challenge of information retrieval. Classical keyword search ignores it. Dense retrieval solves it but brings infrastructure baggage. Rerankers work but add cost and complexity.</p>
+
+<p><strong>Sparse neural retrieval</strong> offers a different path. It keeps the speed, transparency, and infrastructure of keyword search while adding semantic awareness through learned term expansion. The documents and queries get expanded with contextually fitting words at index time, so the matching happens on meaning, not just exact strings.</p>
+
+<p><strong>SPLADE++</strong> is the most proven model in this space. It's not perfect: the token-level operations and occasional over-expansion can be frustrating. But for most real-world search needs, it strikes a balance that nothing else quite matches: semantically aware, fast, cheap, and transparent.</p>
+
+<p>And that parmesan problem? With SPLADE++, the user types &ldquo;parmesan,&rdquo; the search engine finds &ldquo;grated hard cheese,&rdquo; and everyone walks away happy.</p>
+
+<p style="margin-top:2.5rem; font-style:italic; color:#555;">If you want to go deeper, start with the <a href="https://arxiv.org/abs/2205.04733">SPLADE++ paper</a>. Pre-trained models are available on <a href="https://huggingface.co/naver">HuggingFace</a></p>
+
+</div>
+</body>
+</html>
